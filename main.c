@@ -104,7 +104,7 @@ typedef struct {
     char exemple[TAILLE_MOT];
     char reponse[TAILLE_MOT]; /* mot tape pendant un defi */
     int lgReponse;
-    int reponseFausse;        /* 1 si le dernier mot propose est faux */
+    int reponseFausse;        /* 1 : mot inconnu, 2 : mot trop court */
 } Partie;
 
 typedef struct {
@@ -309,15 +309,16 @@ int compterMots(const Noeud *n)
 
 /*
  * L'IA doit-elle demander son mot a l'humain ?
- * Facile : au hasard. Sinon : seulement si Minimax prevoit une defaite
- * et si les mots possibles sont rares (l'humain bluffe peut-etre).
+ * Seulement si les mots possibles sont rares (l'humain bluffe peut-etre).
+ * Facile : une fois sur huit. Sinon : si Minimax prevoit une defaite.
  */
 int iaVeutDefier(const Noeud *n, int lg, int niveau)
 {
     int profMax = (niveau == MOYEN) ? PROF_MOYEN : PROF_TOTALE;
 
     if (lg < 3) return 0;
-    if (niveau == FACILE) return rand() % 10 == 0;
+    if (niveau == FACILE)
+        return compterMots(n) <= MOTS_RARES && rand() % 8 == 0;
     return minimax(n, 0, profMax, IA) < 0
            && compterMots(n) <= MOTS_RARES
            && rand() % 2 == 0;
@@ -326,6 +327,12 @@ int iaVeutDefier(const Noeud *n, int lg, int niveau)
 /* ------------------------------------------------------------------ */
 /* 4. OUTILS DE DESSIN                                                */
 /* ------------------------------------------------------------------ */
+
+/* Choisit le texte selon la langue du jeu */
+const wchar_t *tr(const wchar_t *fr, const wchar_t *en)
+{
+    return (options.langue == FRANCAIS) ? fr : en;
+}
 
 /* Place le repere de dessin : rotation autour de (cx, cy) + echelle */
 void repere(HDC dc, double angle, double cx, double cy)
@@ -542,31 +549,31 @@ void dessinerMenu(HDC dc)
     motSurPlateau(dc, "OUT", -3, -4);
     motSurPlateau(dc, "SPELL", -2, -3);
 
-    etiquette(dc, L"Niveau", 190, 242, 24, BLANC);
-    bouton(dc, L"Facile",    300, 220, 170, 44, 20, ACTION_NIVEAU + FACILE,
+    etiquette(dc, tr(L"Niveau", L"Level"), 190, 242, 24, BLANC);
+    bouton(dc, tr(L"Facile", L"Easy"),    300, 220, 170, 44, 20, ACTION_NIVEAU + FACILE,
            options.niveau == FACILE);
-    bouton(dc, L"Moyen",     490, 220, 170, 44, 20, ACTION_NIVEAU + MOYEN,
+    bouton(dc, tr(L"Moyen", L"Medium"),     490, 220, 170, 44, 20, ACTION_NIVEAU + MOYEN,
            options.niveau == MOYEN);
-    bouton(dc, L"Difficile", 680, 220, 170, 44, 20, ACTION_NIVEAU + DIFFICILE,
+    bouton(dc, tr(L"Difficile", L"Hard"), 680, 220, 170, 44, 20, ACTION_NIVEAU + DIFFICILE,
            options.niveau == DIFFICILE);
 
-    etiquette(dc, L"Langue", 190, 306, 24, BLANC);
-    bouton(dc, L"Fran\u00e7ais", 300, 284, 170, 44, 20, ACTION_LANGUE + FRANCAIS,
+    etiquette(dc, tr(L"Langue", L"Language"), 190, 306, 24, BLANC);
+    bouton(dc, tr(L"Fran\u00e7ais", L"French"), 300, 284, 170, 44, 20, ACTION_LANGUE + FRANCAIS,
            options.langue == FRANCAIS);
-    bouton(dc, L"Anglais",  490, 284, 170, 44, 20, ACTION_LANGUE + ANGLAIS,
+    bouton(dc, tr(L"Anglais", L"English"),  490, 284, 170, 44, 20, ACTION_LANGUE + ANGLAIS,
            options.langue == ANGLAIS);
 
-    etiquette(dc, L"Qui commence", 190, 370, 24, BLANC);
-    bouton(dc, L"Vous", 300, 348, 170, 44, 20, ACTION_PREMIER + HUMAIN,
+    etiquette(dc, tr(L"Qui commence", L"Who starts"), 190, 370, 24, BLANC);
+    bouton(dc, tr(L"Vous", L"You"), 300, 348, 170, 44, 20, ACTION_PREMIER + HUMAIN,
            options.premier == HUMAIN);
-    bouton(dc, L"IA",   490, 348, 170, 44, 20, ACTION_PREMIER + IA,
+    bouton(dc, tr(L"IA", L"AI"),   490, 348, 170, 44, 20, ACTION_PREMIER + IA,
            options.premier == IA);
 
-    bouton(dc, L"JOUER", 360, 425, 240, 72, 36, ACTION_JOUER, 0);
-    bouton(dc, L"R\u00e8gles", 300, 522, 170, 44, 20, ACTION_REGLES, 0);
-    bouton(dc, L"Quitter",     490, 522, 170, 44, 20, ACTION_QUITTER, 0);
+    bouton(dc, tr(L"JOUER", L"PLAY"), 360, 425, 240, 72, 36, ACTION_JOUER, 0);
+    bouton(dc, tr(L"R\u00e8gles", L"Rules"), 300, 522, 170, 44, 20, ACTION_REGLES, 0);
+    bouton(dc, tr(L"Quitter", L"Quit"),     490, 522, 170, 44, 20, ACTION_QUITTER, 0);
 
-    wsprintfW(t, L"Score    Vous : %d    |    IA : %d", scores.humain, scores.ia);
+    wsprintfW(t, tr(L"Score    Vous : %d    |    IA : %d", L"Score    You: %d    |    AI: %d"), scores.humain, scores.ia);
     etiquette(dc, t, LARGEUR / 2, 606, 22, JAUNE);
 }
 
@@ -580,16 +587,26 @@ void dessinerRegles(HDC dc)
         L"Une lettre qui ne m\u00e8ne \u00e0 aucun mot est bloqu\u00e9e : choisissez-en une autre.",
         L"\u00ab Dis ton mot ! \u00bb : si l'autre a un mot, vous perdez. Sinon, vous gagnez.",
         L"Vous avez 30 secondes par tour, sinon vous perdez.",
-        L"Mots sans accents, sans pluriels ni conjugaisons."
+        L"Mots de 3 lettres ou plus, sans accents, pluriels ni conjugaisons."
+    };
+    static const wchar_t *lignesEn[] = {
+        L"Each player adds one letter in turn.",
+        L"There must always be a word starting with the letters on the board.",
+        L"A complete word can go on: MISER \u2192 MISERABLE \u2192 MISERABLENESS.",
+        L"Whoever finishes a word that cannot be extended wins.",
+        L"A letter that leads to no word is blocked: choose another one.",
+        L"\"Say your word!\": if the other has a word, you lose. If not, you win.",
+        L"You have 30 seconds per turn, otherwise you lose.",
+        L"Words of 3 letters or more, without regular plurals."
     };
     int i;
 
-    texte(dc, L"COMMENT JOUER", LARGEUR / 2, 64, 54, NOIR, 6);
+    texte(dc, tr(L"COMMENT JOUER", L"HOW TO PLAY"), LARGEUR / 2, 64, 54, NOIR, 6);
     for (i = 0; i < 8; i++) {
         pieceBois(dc, 80, 118 + i * 54, 800, 44, BOIS_NORMAL);
-        texte(dc, lignes[i], LARGEUR / 2, 140 + i * 54, 20, NOIR, 0);
+        texte(dc, tr(lignes[i], lignesEn[i]), LARGEUR / 2, 140 + i * 54, 20, NOIR, 0);
     }
-    bouton(dc, L"Retour", 395, 570, 170, 48, 22, ACTION_MENU, 0);
+    bouton(dc, tr(L"Retour", L"Back"), 395, 570, 170, 48, 22, ACTION_MENU, 0);
 }
 
 /*
@@ -621,10 +638,10 @@ void dessinerScores(HDC dc)
 {
     wchar_t t[40];
     pieceBois(dc, 40, 34, 170, 60, BOIS_NORMAL);
-    wsprintfW(t, L"VOUS : %d", scores.humain);
+    wsprintfW(t, tr(L"VOUS : %d", L"YOU: %d"), scores.humain);
     texte(dc, t, 125, 64, 26, NOIR, 0);
     pieceBois(dc, LARGEUR - 210, 34, 170, 60, BOIS_NORMAL);
-    wsprintfW(t, L"IA : %d", scores.ia);
+    wsprintfW(t, tr(L"IA : %d", L"AI: %d"), scores.ia);
     texte(dc, t, LARGEUR - 125, 64, 26, NOIR, 0);
 }
 
@@ -677,29 +694,32 @@ void dessinerJeu(HDC dc)
     if (partie.tour == HUMAIN)
         dessinerMinuteur(dc);
     else
-        texte(dc, L"L'IA r\u00e9fl\u00e9chit...", LARGEUR / 2, 60, 32, NOIR, 4);
+        texte(dc, tr(L"L'IA r\u00e9fl\u00e9chit...", L"AI is thinking..."), LARGEUR / 2, 60, 32, NOIR, 4);
 
     dessinerMot(dc, partie.mot, partie.lg - 1, 1);
 
     /* Messages */
     if (partie.tour == HUMAIN)
-        etiquette(dc, L"\u00c0 vous : choisissez une lettre", LARGEUR / 2, 312,
+        etiquette(dc, tr(L"\u00c0 vous : choisissez une lettre", L"Your turn: choose a letter"), LARGEUR / 2, 312,
                   24, BLANC);
     if (partie.derniereRefusee >= 0) {
-        wsprintfW(t, L"%c est bloqu\u00e9e : aucun mot possible. Choisissez une "
-                  L"autre lettre.", L'A' + partie.derniereRefusee);
+        wsprintfW(t, tr(L"%c est bloqu\u00e9e : aucun mot possible. "
+                         L"Choisissez une autre lettre.",
+                         L"%c is blocked: no possible word. "
+                         L"Choose another letter."),
+                  L'A' + partie.derniereRefusee);
         etiquette(dc, t, LARGEUR / 2, 354, 22, RGB(255, 170, 150));
     } else if (partie.n->finMot) {
-        etiquette(dc, L"C'est d\u00e9j\u00e0 un mot, mais on peut le prolonger !",
+        etiquette(dc, tr(L"C'est d\u00e9j\u00e0 un mot, mais on peut le prolonger !", L"Already a word, but it can still be extended!"),
                   LARGEUR / 2, 354, 22, JAUNE);
     }
 
     dessinerClavier(dc, partie.tour == HUMAIN);
     if (partie.tour == HUMAIN && partie.lg > 0) {
-        bouton(dc, L"Dis ton mot !", 270, 556, 210, 48, 22, ACTION_DEFIER, 0);
-        bouton(dc, L"Abandonner",    500, 556, 190, 48, 20, ACTION_ABANDON, 0);
+        bouton(dc, tr(L"Dis ton mot !", L"Say your word!"), 270, 556, 210, 48, 22, ACTION_DEFIER, 0);
+        bouton(dc, tr(L"Abandonner", L"Give up"),    500, 556, 190, 48, 20, ACTION_ABANDON, 0);
     } else {
-        bouton(dc, L"Abandonner",    385, 556, 190, 48, 20, ACTION_ABANDON, 0);
+        bouton(dc, tr(L"Abandonner", L"Give up"),    385, 556, 190, 48, 20, ACTION_ABANDON, 0);
     }
 }
 
@@ -710,17 +730,20 @@ void dessinerDefi(HDC dc)
     dessinerMinuteur(dc);
     dessinerMot(dc, partie.reponse, partie.lg, 1);
 
-    texte(dc, L"L'IA : \u00ab Dis ton mot ! \u00bb", LARGEUR / 2, 312, 36, ROUGE, 4);
-    if (partie.reponseFausse)
-        etiquette(dc, L"Ce mot n'est pas dans le dictionnaire. Essayez encore.",
+    texte(dc, tr(L"L'IA : \u00ab Dis ton mot ! \u00bb", L"AI: \"Say your word!\""), LARGEUR / 2, 312, 36, ROUGE, 4);
+    if (partie.reponseFausse == 2)
+        etiquette(dc, tr(L"Trop court : ajoutez au moins une lettre.", L"Too short: add at least one letter."),
+                  LARGEUR / 2, 358, 22, RGB(255, 170, 150));
+    else if (partie.reponseFausse)
+        etiquette(dc, tr(L"Ce mot n'est pas dans le dictionnaire. Essayez encore.", L"This word is not in the dictionary. Try again."),
                   LARGEUR / 2, 358, 22, RGB(255, 170, 150));
     else
-        etiquette(dc, L"Terminez le mot que vous aviez en t\u00eate, puis validez.",
+        etiquette(dc, tr(L"Terminez le mot que vous aviez en t\u00eate, puis validez.", L"Finish the word you had in mind, then confirm."),
                   LARGEUR / 2, 358, 22, BLANC);
 
     dessinerClavier(dc, 1);
-    bouton(dc, L"Effacer", 270, 556, 190, 48, 22, ACTION_EFFACER, 0);
-    bouton(dc, L"VALIDER", 480, 556, 210, 48, 24, ACTION_VALIDER, 0);
+    bouton(dc, tr(L"Effacer", L"Delete"), 270, 556, 190, 48, 22, ACTION_EFFACER, 0);
+    bouton(dc, tr(L"VALIDER", L"CONFIRM"), 480, 556, 210, 48, 24, ACTION_VALIDER, 0);
 }
 
 void dessinerFin(HDC dc)
@@ -737,38 +760,38 @@ void dessinerFin(HDC dc)
     else if (partie.lg > 0)
         dessinerMot(dc, partie.mot, partie.lg - 1, partie.raison != FIN_MOT);
 
-    texte(dc, partie.gagnant == HUMAIN ? L"VOUS AVEZ GAGN\u00c9 !"
-                                       : L"L'IA A GAGN\u00c9 !",
+    texte(dc, partie.gagnant == HUMAIN ? tr(L"VOUS AVEZ GAGN\u00c9 !", L"YOU WIN!")
+                                       : tr(L"L'IA A GAGN\u00c9 !", L"THE AI WINS!"),
           LARGEUR / 2, 345, 60, partie.gagnant == HUMAIN ? NOIR : ROUGE, 6);
 
     switch (partie.raison) {
     case FIN_MOT:
-        phrase = L"Ce mot est impossible \u00e0 prolonger.";
+        phrase = tr(L"Ce mot est impossible \u00e0 prolonger.", L"This word cannot be extended.");
         avecExemple = 0;
         break;
     case FIN_IA_SAIT:
-        phrase = L"L'IA avait bien un mot en t\u00eate.";
+        phrase = tr(L"L'IA avait bien un mot en t\u00eate.", L"The AI did have a word in mind.");
         avecExemple = 0;
         break;
     case FIN_REPONSE_OK:
-        phrase = L"Vous aviez bien un mot en t\u00eate : le d\u00e9fi de l'IA \u00e9choue.";
+        phrase = tr(L"Vous aviez bien un mot en t\u00eate : le d\u00e9fi de l'IA \u00e9choue.", L"You did have a word in mind: the AI's challenge fails.");
         avecExemple = 0;
         break;
-    case FIN_IA_BLUFF:      phrase = L"L'IA n'avait pas de mot en t\u00eate !"; break;
-    case FIN_REPONSE_RATEE: phrase = L"Vous n'avez pas donn\u00e9 de mot."; break;
-    case FIN_TEMPS:         phrase = L"Temps \u00e9coul\u00e9 !"; break;
-    case FIN_ABANDON:       phrase = L"Vous avez abandonn\u00e9."; break;
+    case FIN_IA_BLUFF:      phrase = tr(L"L'IA n'avait pas de mot en t\u00eate !", L"The AI had no word in mind!"); break;
+    case FIN_REPONSE_RATEE: phrase = tr(L"Vous n'avez pas donn\u00e9 de mot.", L"You did not give a word."); break;
+    case FIN_TEMPS:         phrase = tr(L"Temps \u00e9coul\u00e9 !", L"Time's up!"); break;
+    case FIN_ABANDON:       phrase = tr(L"Vous avez abandonn\u00e9.", L"You gave up."); break;
     }
     etiquette(dc, phrase, LARGEUR / 2, 410, 24, BLANC);
 
     if (avecExemple) {
-        lstrcpyW(t, L"Un mot possible \u00e9tait : ");
+        lstrcpyW(t, tr(L"Un mot possible \u00e9tait : ", L"A possible word was: "));
         i = lstrlenW(t);
         MultiByteToWideChar(CP_ACP, 0, partie.exemple, -1, t + i, 160 - i);
         CharUpperW(t + i);
         etiquette(dc, t, LARGEUR / 2, 450, 24, JAUNE);
     }
-    bouton(dc, L"REJOUER", 250, 492, 220, 66, 30, ACTION_JOUER, 0);
+    bouton(dc, tr(L"REJOUER", L"REPLAY"), 250, 492, 220, 66, 30, ACTION_JOUER, 0);
     bouton(dc, L"MENU",    490, 492, 220, 66, 30, ACTION_MENU, 0);
 }
 
@@ -883,7 +906,9 @@ void validerReponse(void)
     for (i = 0; i < partie.lgReponse && n != NULL; i++)
         n = n->fils[partie.reponse[i] - 'a'];
 
-    if (n != NULL && n->finMot && partie.lgReponse > partie.lg)
+    if (partie.lgReponse == partie.lg)
+        partie.reponseFausse = 2;          /* il faut ajouter des lettres */
+    else if (n != NULL && n->finMot)
         finirPartie(HUMAIN, FIN_REPONSE_OK);
     else
         partie.reponseFausse = 1;          /* il peut reessayer */
